@@ -1,0 +1,72 @@
+# One render. The HTTP API creates these, and so can kubectl:
+#   kubectl -n claymation create -f - <<< '{"apiVersion": "claymation.homelab.dev/v1alpha1", "kind": "RenderJob",
+#     "metadata": {"generateName": "cake-"}, "spec": {"scene": "birthday-cake", "format": "mp4"}}'
+#   kubectl -n claymation wait --for=condition=Complete --timeout=10m renderjob/<name>
+# app/jobs.mjs works through them, oldest first, and KEDA runs the renderer while one is unfinished.
+# app/openapi.mjs describes the same options to HTTP clients.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: renderjobs.claymation.homelab.dev}
+spec:
+  group: claymation.homelab.dev
+  scope: Namespaced
+  names: {kind: RenderJob, listKind: RenderJobList, plural: renderjobs, singular: renderjob, shortNames: [rj]}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources: {status: {}}
+      additionalPrinterColumns:
+        - {name: Scene, type: string, jsonPath: .spec.scene}
+        - {name: Format, type: string, jsonPath: .spec.format}
+        - {name: Phase, type: string, jsonPath: .status.phase}
+        - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
+        - {name: File, type: string, jsonPath: .status.fileUrl, priority: 1}
+        - {name: Message, type: string, jsonPath: .status.message, priority: 1}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              x-kubernetes-validations:
+                - {rule: has(self.scene) != has(self.source), message: "Set either scene or source"}
+                - {rule: self == oldSelf, message: "A job cannot be changed, create another one"}
+              properties:
+                scene: {type: string, description: Name of a scene that ships with claymation, maxLength: 63, pattern: '^[a-z0-9-]+$'}
+                source: {type: string, description: An ES module that exports meta and build(ctx), minLength: 1, maxLength: 1048576}
+                format: {type: string, enum: [mp4, webp, gif, png, glb], default: mp4}
+                size:
+                  type: string
+                  description: A name or WIDTHxHEIGHT
+                  maxLength: 9
+                  pattern: '^(hd|fullhd|4k|square|post|reel|small|[1-9]\d{1,3}x[1-9]\d{1,3})$'
+                  x-kubernetes-validations:
+                    - {rule: "!self.contains('x') || self.split('x').all(n, int(n) <= 3840)", message: 3840 pixels at most}
+                at: {type: number, description: "For png: the moment to draw, in seconds", minimum: 0, maximum: 60}
+                seconds: {type: number, description: Length of the film, minimum: 0.1, maximum: 60}
+                fps: {type: number, description: Poses a second, minimum: 1, maximum: 60}
+                light: {type: string, description: Name of a light, maxLength: 30, pattern: '^[a-z]+$'}
+                clear: {type: boolean, description: Leave out the backdrop, default: false}
+            status:
+              type: object
+              default: {phase: Queued}
+              properties:
+                phase: {type: string, enum: [Queued, Running, Succeeded, Failed]}
+                message: {type: string}
+                attempts: {type: integer}
+                startTime: {type: string, format: date-time}
+                completionTime: {type: string, format: date-time}
+                fileUrl: {type: string}
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    required: [type, status]
+                    properties:
+                      type: {type: string}
+                      status: {type: string}
+                      reason: {type: string}
+                      message: {type: string}
+                      lastTransitionTime: {type: string, format: date-time}

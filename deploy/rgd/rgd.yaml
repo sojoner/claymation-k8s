@@ -10,14 +10,16 @@ spec:
       vramGib: integer | default=1 minimum=1 maximum=15 description="GPU memory to reserve while the renderer runs. A 4K film uses about 0.9 GiB"
       memory: string | default="8Gi" description="Memory limit of the renderer, including its scratch files"
       runtimeClassName: string | default="nvidia"
-      idleSeconds: integer | default=30 minimum=0 maximum=3600 description="Stop the renderer and free the GPU this long after the last render"
+      idleSeconds: integer | default=30 minimum=0 maximum=3600 description="Stop the renderer and free the GPU this long after the last job"
+      keepHours: integer | default=24 minimum=1 description="Delete jobs and their files this long after they finish"
+      storage: string | default="10Gi" description="Volume for finished files"
       ingress:
         className: string | default="traefik"
         host: string | default="bm4080.taildf7067.ts.net"
         path: string | default="/claymation" pattern="^/[a-z0-9-]+$"
     status:
       siteReplicas: ${site.status.?availableReplicas.orValue(0)}
-      # 0 while idle; the next request starts a pod.
+      # 0 while idle; the next job starts a pod.
       renderReplicas: ${render.status.?availableReplicas.orValue(0)}
     additionalPrinterColumns:
       - {name: Site, type: integer, jsonPath: .status.siteReplicas}
@@ -101,7 +103,143 @@ spec:
                       service:
                         name: ${siteService.metadata.name}
                         port: {name: http}
-    # The renderer runs scenes, which are programs. It answers requests and can open no
+    # The HTTP API and the controller for RenderJob objects, which are the queue. Always on, without a GPU.
+    - id: files
+      template:
+        apiVersion: v1
+        kind: PersistentVolumeClaim
+        metadata:
+          name: ${schema.metadata.name}-files
+          namespace: ${schema.metadata.namespace}
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: {requests: {storage: "${schema.spec.storage}"}}
+    - id: apiAccount
+      template:
+        apiVersion: v1
+        kind: ServiceAccount
+        metadata:
+          name: ${schema.metadata.name}-api
+          namespace: ${schema.metadata.namespace}
+    - id: apiRole
+      template:
+        apiVersion: rbac.authorization.k8s.io/v1
+        kind: Role
+        metadata:
+          name: ${schema.metadata.name}-api
+          namespace: ${schema.metadata.namespace}
+        rules:
+          - apiGroups: [claymation.homelab.dev]
+            resources: [renderjobs]
+            verbs: [get, list, watch, create, delete]
+          - apiGroups: [claymation.homelab.dev]
+            resources: [renderjobs/status]
+            verbs: [patch]
+          # To tell a waiting client why the renderer is not running.
+          - apiGroups: [""]
+            resources: [pods]
+            verbs: [list]
+    - id: apiRoleBinding
+      template:
+        apiVersion: rbac.authorization.k8s.io/v1
+        kind: RoleBinding
+        metadata:
+          name: ${schema.metadata.name}-api
+          namespace: ${schema.metadata.namespace}
+        roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: "${apiRole.metadata.name}"}
+        subjects:
+          - {kind: ServiceAccount, name: "${apiAccount.metadata.name}", namespace: "${schema.metadata.namespace}"}
+    - id: api
+      readyWhen:
+        - ${api.status.?observedGeneration.orValue(0) == api.metadata.generation}
+        - ${api.status.?updatedReplicas.orValue(0) == api.spec.replicas}
+        - ${api.status.?availableReplicas.orValue(0) == api.spec.replicas}
+      template:
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: ${schema.metadata.name}-api
+          namespace: ${schema.metadata.namespace}
+          labels: {app.kubernetes.io/name: claymation-api, app.kubernetes.io/instance: "${schema.metadata.name}"}
+        spec:
+          replicas: 1
+          # Two pods would both work through the queue.
+          strategy: {type: Recreate}
+          selector:
+            matchLabels: {app.kubernetes.io/name: claymation-api, app.kubernetes.io/instance: "${schema.metadata.name}"}
+          template:
+            metadata:
+              labels: {app.kubernetes.io/name: claymation-api, app.kubernetes.io/instance: "${schema.metadata.name}"}
+            spec:
+              serviceAccountName: ${apiRoleBinding.metadata.name}
+              enableServiceLinks: false
+              securityContext:
+                runAsNonRoot: true
+                fsGroup: 10001
+                seccompProfile: {type: RuntimeDefault}
+              containers:
+                - name: api
+                  image: ${schema.spec.image}
+                  ports: [{name: http, containerPort: 8000}]
+                  env:
+                    - {name: ROLE, value: api}
+                    - {name: BASE_PATH, value: "${schema.spec.ingress.path}"}
+                    - {name: PUBLIC_URL, value: "http://${schema.spec.ingress.host}"}
+                    - {name: NAMESPACE, value: "${schema.metadata.namespace}"}
+                    - {name: INSTANCE, value: "${schema.metadata.name}"}
+                    - {name: RENDER_URL, value: "http://${renderService.metadata.name}"}
+                    - {name: KEEP_HOURS, value: "${string(schema.spec.keepHours)}"}
+                  readinessProbe:
+                    httpGet: {path: /healthz, port: http}
+                    periodSeconds: 2
+                    timeoutSeconds: 5
+                  livenessProbe:
+                    httpGet: {path: /healthz, port: http}
+                    initialDelaySeconds: 30
+                    periodSeconds: 20
+                    timeoutSeconds: 10
+                  resources:
+                    requests: {cpu: 20m, memory: 96Mi}
+                    limits: {memory: 1Gi}
+                  securityContext:
+                    allowPrivilegeEscalation: false
+                    readOnlyRootFilesystem: true
+                    capabilities: {drop: [ALL]}
+                  volumeMounts: [{name: files, mountPath: /files}]
+              volumes:
+                - name: files
+                  persistentVolumeClaim: {claimName: "${files.metadata.name}"}
+    - id: apiService
+      template:
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: ${schema.metadata.name}-api
+          namespace: ${schema.metadata.namespace}
+        spec:
+          selector: {app.kubernetes.io/name: claymation-api, app.kubernetes.io/instance: "${schema.metadata.name}"}
+          ports: [{name: http, port: 80, targetPort: http}]
+    # Traefik prefers this path over the site's because it is longer.
+    - id: apiIngress
+      template:
+        apiVersion: networking.k8s.io/v1
+        kind: Ingress
+        metadata:
+          name: ${schema.metadata.name}-api
+          namespace: ${schema.metadata.namespace}
+        spec:
+          ingressClassName: ${schema.spec.ingress.className}
+          rules:
+            - host: ${schema.spec.ingress.host}
+              http:
+                paths:
+                  - path: ${schema.spec.ingress.path + "/api"}
+                    pathType: Prefix
+                    backend:
+                      service:
+                        name: ${apiService.metadata.name}
+                        port: {name: http}
+    # The renderer runs scenes, which are programs. It answers the API and can open no
     # connection itself: not to the cluster, the home network or the internet.
     - id: policy
       template:
@@ -151,7 +289,6 @@ spec:
                   ports: [{name: http, containerPort: 8000}]
                   env:
                     - {name: ROLE, value: render}
-                    - {name: BASE_PATH, value: "${schema.spec.ingress.path}"}
                     - {name: RENDER_TIMEOUT_SECONDS, value: "120"}
                     - {name: REQUIRE_GPU, value: "true"}
                     # The default leaves out the OpenGL driver, and WebGL then runs on the CPU.
@@ -193,24 +330,8 @@ spec:
         spec:
           selector: {app.kubernetes.io/name: claymation-render, app.kubernetes.io/instance: "${schema.metadata.name}"}
           ports: [{name: http, port: 80, targetPort: http}]
-    # Requests go Ingress -> KEDA interceptor -> Service. The interceptor holds them
-    # while a pod starts.
-    - id: route
-      template:
-        apiVersion: http.keda.sh/v1beta1
-        kind: InterceptorRoute
-        metadata:
-          name: ${schema.metadata.name}
-          namespace: ${schema.metadata.namespace}
-        spec:
-          rules:
-            - hosts: ["${schema.spec.ingress.host}"]
-              paths: [{value: "${schema.spec.ingress.path + '/api'}"}]
-          target: {service: "${renderService.metadata.name}", portName: http}
-          # Requests in progress, so a long render is never cut off. A start takes seconds,
-          # so there is no reason to hold GPU memory that other services wait for.
-          scalingMetric:
-            concurrency: {targetValue: 100}
+    # KEDA reads the length of the queue from the API and runs the renderer while it is above 0.
+    # Running jobs count, so none is cut off.
     - id: scaler
       template:
         apiVersion: keda.sh/v1alpha1
@@ -224,31 +345,11 @@ spec:
           scaleTargetRef: {name: "${schema.metadata.name + '-render'}"}
           minReplicaCount: 0
           maxReplicaCount: 1
-          pollingInterval: 15
+          pollingInterval: 3
           cooldownPeriod: ${schema.spec.idleSeconds}
           triggers:
-            - type: external-push
+            - type: metrics-api
               metadata:
-                scalerAddress: keda-add-ons-http-external-scaler.keda:9090
-                interceptorRoute: ${route.metadata.name}
-    # In the keda namespace, because an Ingress can only name a Service next to it.
-    # Traefik prefers this path over the site's because it is longer.
-    - id: renderIngress
-      template:
-        apiVersion: networking.k8s.io/v1
-        kind: Ingress
-        metadata:
-          name: ${schema.metadata.namespace + "-" + schema.metadata.name}
-          namespace: keda
-        spec:
-          ingressClassName: ${schema.spec.ingress.className}
-          rules:
-            - host: ${schema.spec.ingress.host}
-              http:
-                paths:
-                  - path: ${schema.spec.ingress.path + "/api"}
-                    pathType: Prefix
-                    backend:
-                      service:
-                        name: keda-add-ons-http-interceptor-proxy
-                        port: {number: 8080}
+                url: http://${apiService.metadata.name}.${schema.metadata.namespace}/queue
+                valueLocation: unfinished
+                targetValue: "1"

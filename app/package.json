@@ -1,0 +1,6 @@
+{
+  "name": "claymation-k8s",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@kubernetes/client-node": "2.0.3" }
+}
