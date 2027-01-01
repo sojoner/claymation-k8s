@@ -1,0 +1,51 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata: {name: claymation-k8s, namespace: flux-system}
+spec:
+  interval: 1m
+  url: https://github.com/sojoner/claymation-k8s
+  ref: {branch: main}
+---
+# The RGD first: kro generates the ClaymationService CRD from it.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: claymation-rgd, namespace: flux-system}
+spec:
+  interval: 10m
+  prune: true
+  wait: true
+  timeout: 5m
+  dependsOn: [{name: kro}, {name: keda}, {name: gpu-budget}]
+  sourceRef: {kind: GitRepository, name: claymation-k8s}
+  path: ./deploy/rgd
+  kubeConfig: {secretRef: {name: bm4080-kubeconfig}}
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: claymation, namespace: flux-system}
+spec:
+  interval: 10m
+  prune: true
+  wait: true
+  timeout: 10m
+  dependsOn: [{name: claymation-rgd}]
+  sourceRef: {kind: GitRepository, name: claymation-k8s}
+  path: ./deploy/app
+  kubeConfig: {secretRef: {name: bm4080-kubeconfig}}
+  # Without this, Flux calls a new ClaymationService healthy before kro has set a status.
+  healthCheckExprs:
+    - apiVersion: kro.run/v1alpha1
+      kind: ClaymationService
+      current: >-
+        has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' &&
+        c.status == 'True' && c.observedGeneration == metadata.generation)
+---
+# Keeps the objects in this folder in sync after the first manual apply.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: claymation-flux, namespace: flux-system}
+spec:
+  interval: 10m
+  prune: true
+  sourceRef: {kind: GitRepository, name: claymation-k8s}
+  path: ./deploy/flux

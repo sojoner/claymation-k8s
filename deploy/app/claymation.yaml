@@ -1,0 +1,5 @@
+apiVersion: kro.run/v1alpha1
+kind: ClaymationService
+metadata: {name: claymation, namespace: claymation}
+spec:
+  image: ghcr.io/sojoner/claymation-k8s:v1
