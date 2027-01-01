@@ -1,4 +1,5 @@
-# A tag such as v1 publishes the image.
+# A tag such as v1 publishes the image and then deploys it. Push only the tag: main gets the
+# tagged commit together with the new image, so no manifest goes live before its image exists.
 name: image
 on:
   push:
@@ -37,10 +38,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          fetch-depth: 0
       - run: |
-          sed -i "s|^  image: .*|  image: ghcr.io/$GITHUB_REPOSITORY:$GITHUB_REF_NAME|" deploy/app/claymation.yaml
-          git diff --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "Deploy $GITHUB_REF_NAME"
+          git merge --no-edit "$GITHUB_SHA"
+          sed -i "s|^  image: .*|  image: ghcr.io/$GITHUB_REPOSITORY:$GITHUB_REF_NAME|" deploy/app/claymation.yaml
+          git diff --quiet || git commit -am "Deploy $GITHUB_REF_NAME"
           git push
