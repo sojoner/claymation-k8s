@@ -112,9 +112,10 @@ Commit to `main`, then run this instead of `git push`:
 It builds the image on bm4080 (natively for amd64, through Docker over SSH), tries one render, pushes
 `ghcr.io/sojoner/claymation-k8s:v3`, sets the tag in `deploy/app/claymation.yaml`, and pushes `main` and the
 git tag together. Flux deploys it from `main`. Do not push `main` by hand if the manifests need a new image.
-GitHub builds nothing. Pushing the image needs a permission that `gh` asks for once:
+GitHub builds nothing. Pushing the image needs a classic GitHub token with `write:packages`. Store it once in
+the Mac's keychain, which asks for it:
 
-    gh auth refresh -h github.com -s write:packages
+    security add-generic-password -U -s ghcr.io -a sojoner -w
 
 Never reuse a tag.
 To update claymation, change `CLAYMATION_COMMIT` in the `Dockerfile` first.

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the committed state on bm4080, pushes the image, and then deploys it through git: ./release.sh v3
 # The image comes first, so Flux never sees a tag without an image. The registry login stays on this machine.
-# Needs once: gh auth refresh -h github.com -s write:packages
+# Needs once a classic GitHub token with write:packages, in the keychain (this asks for it):
+#   security add-generic-password -U -s ghcr.io -a sojoner -w
 set -euo pipefail
 cd "$(dirname "$0")"
 tag=${1:-}; image=ghcr.io/sojoner/claymation-k8s:$tag; file=deploy/app/claymation.yaml
@@ -14,7 +15,10 @@ stop() { echo "$*" >&2; exit 1; }
 git fetch -q --tags origin
 git merge-base --is-ancestor origin/main HEAD || stop "Pull first: origin/main has commits you do not have"
 ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null || stop "$tag exists. Never reuse a tag"
-gh auth status 2>&1 | grep -q write:packages || stop "Run: gh auth refresh -h github.com -s write:packages"
+# Log in first: a wrong token should not show up only after the build.
+login=$(mktemp -d); trap 'rm -rf "$login"' EXIT
+token=$(security find-generic-password -s ghcr.io -a sojoner -w) || stop "No token in the keychain. The top of this file says how to add one"
+docker --config "$login" login ghcr.io -u sojoner --password-stdin <<<"$token"
 
 # From git and not from the folder, so the image is exactly what the tag says.
 git archive HEAD | docker build --platform linux/amd64 -t "$image" -
@@ -22,8 +26,6 @@ git archive HEAD | docker build --platform linux/amd64 -t "$image" -
 docker run --rm --entrypoint node "$image" /opt/claymation/skills/claymation/scripts/render.mjs \
   /opt/claymation/skills/claymation/assets/scenes/bunny.js --still 0 --size small --out /tmp/x
 
-login=$(mktemp -d); trap 'rm -rf "$login"' EXIT
-gh auth token | docker --config "$login" login ghcr.io -u "$(gh api user --jq .login)" --password-stdin
 docker --config "$login" push "$image"
 
 sed -i.bak "s|^  image: .*|  image: $image|" "$file" && rm "$file.bak"
