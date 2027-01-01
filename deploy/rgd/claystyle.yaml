@@ -1,0 +1,54 @@
+# A look that render jobs can ask for by name: colours by role, light, finish, and guidance for whoever writes
+# the scene. deploy/app/styles.yaml has the ones that ship. Add your own there or with kubectl; no new image
+# is needed. app/style.mjs applies them.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: claystyles.claymation.homelab.dev}
+spec:
+  group: claymation.homelab.dev
+  scope: Namespaced
+  names: {kind: ClayStyle, listKind: ClayStyleList, plural: claystyles, singular: claystyle}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Light, type: string, jsonPath: .spec.light}
+        - {name: Hero, type: string, jsonPath: .spec.colors.hero}
+        - {name: Backdrop, type: string, jsonPath: .spec.colors.backdrop}
+        - {name: Description, type: string, jsonPath: .spec.description}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [description, colors, guidance]
+              properties:
+                description: {type: string, description: One line to choose the style by, minLength: 1, maxLength: 200}
+                colors:
+                  type: object
+                  required: [hero, second, accent, ground, neutral, backdrop]
+                  properties:
+                    hero: {type: string, description: The main subject, pattern: '^#[0-9a-fA-F]{6}$'}
+                    second: {type: string, description: The next most important thing, pattern: '^#[0-9a-fA-F]{6}$'}
+                    accent: {type: string, description: "Small things that catch the eye", pattern: '^#[0-9a-fA-F]{6}$'}
+                    ground: {type: string, description: What the subject stands on, pattern: '^#[0-9a-fA-F]{6}$'}
+                    neutral: {type: string, description: "Pale parts: bellies, clouds, plates", pattern: '^#[0-9a-fA-F]{6}$'}
+                    backdrop: {type: string, description: The paper behind the set, pattern: '^#[0-9a-fA-F]{6}$'}
+                    more:
+                      type: array
+                      description: Further colours of the same family
+                      maxItems: 12
+                      items: {type: string, pattern: '^#[0-9a-fA-F]{6}$'}
+                light: {type: string, description: Name of a light. Without it the scene chooses, maxLength: 30, pattern: '^[a-z]+$'}
+                finish:
+                  type: object
+                  description: How the clay is worked. 1 is what the scene asks for
+                  properties:
+                    marks: {type: number, description: Depth of the finger marks, minimum: 0, maximum: 3}
+                    prints: {type: number, description: Number of fingerprints, minimum: 0, maximum: 3}
+                    lumps: {type: number, description: Unevenness of the shapes, minimum: 0, maximum: 2}
+                    shine: {type: number, description: From matte to pearly, minimum: 0.3, maximum: 2.5}
+                guidance: {type: string, description: "Instructions for the author of a scene: shapes, props, mood, what to avoid", minLength: 1, maxLength: 4000}

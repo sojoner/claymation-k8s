@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import * as k8s from '@kubernetes/client-node';
 
-const GROUP = 'claymation.homelab.dev', VERSION = 'v1alpha1', PLURAL = 'renderjobs';
+const GROUP = 'claymation.homelab.dev', VERSION = 'v1alpha1', PLURAL = 'renderjobs', STYLES = 'claystyles';
 const MAX_ATTEMPTS = 3, MAX_FINISHED = 200;
 const MERGE = k8s.setHeaderOptions('Content-Type', k8s.PatchStrategy.MergePatch);
 
@@ -71,6 +71,20 @@ export class Queue {
     this.forget(job);
   }
 
+  async styles() {
+    const { items } = await this.objects.listNamespacedCustomObject({ ...this.ref, plural: STYLES });
+    return items.map(({ metadata, spec }) => ({ name: metadata.name, ...spec }));
+  }
+
+  // Undefined if there is no such style.
+  async style(name) {
+    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name)) return undefined;
+    try {
+      const { metadata, spec } = await this.objects.getNamespacedCustomObject({ ...this.ref, plural: STYLES, name });
+      return { name: metadata.name, ...spec };
+    } catch (e) { if (e.code !== 404) throw e; }
+  }
+
   // False if the job was deleted in the meantime.
   async setStatus(job, status) {
     const old = this.jobs.get(job.metadata.name)?.status ?? {};
@@ -109,6 +123,9 @@ export class Queue {
   async run(job) {
     const attempts = job.status?.attempts ?? 0;
     if (attempts >= MAX_ATTEMPTS) return this.finish(job, false, `The renderer stopped ${MAX_ATTEMPTS} times during this job`);
+    // The renderer has no access to Kubernetes, so it gets the style itself and not its name.
+    const style = job.spec.style && await this.style(job.spec.style);
+    if (job.spec.style && !style) return this.finish(job, false, `There is no style ${job.spec.style}`);
     const ready = await fetch(`${this.renderUrl}/healthz`, { signal: AbortSignal.timeout(3000) }).then((r) => r.ok, () => false);
     if (!ready) {
       // No time limit here: the job keeps its place until the GPU is free.
@@ -120,7 +137,7 @@ export class Queue {
     const file = this.file(job), part = `${file}.part`;
     try {
       if (!await this.setStatus(job, { phase: 'Running', message: 'Rendering', startTime: now(), attempts: attempts + 1 })) return;
-      const res = await fetch(`${this.renderUrl}/run`, { method: 'POST', body: JSON.stringify(job.spec), signal: abort.signal });
+      const res = await fetch(`${this.renderUrl}/run`, { method: 'POST', body: JSON.stringify({ ...job.spec, style }), signal: abort.signal });
       if (res.status === 422) return await this.finish(job, false, (await res.json()).error);
       if (!res.ok) throw new Error(`The renderer answered ${res.status}`);
       await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(part));

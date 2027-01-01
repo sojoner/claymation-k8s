@@ -8,16 +8,18 @@ http://bm4080.taildf7067.ts.net/claymation
 | Path | Content |
 |---|---|
 | `Dockerfile`, `app/` | Image: claymation at a pinned commit, a small server for the site, the API and the renderer |
-| `deploy/rgd` | kro ResourceGraphDefinition `ClaymationService`, CRD `RenderJob` |
-| `deploy/app` | Namespace and the `claymation` instance |
+| `release.sh` | Builds, pushes and deploys a version |
+| `deploy/rgd` | kro ResourceGraphDefinition `ClaymationService`, CRDs `RenderJob` and `ClayStyle` |
+| `deploy/app` | Namespace, the styles and the `claymation` instance |
 | `deploy/flux` | Flux objects for the Mac mini cluster |
 
 There is no authentication: expose it on the tailnet only.
 
 ## API
 
-The OpenAPI spec is at `/claymation/openapi.json` (or `.yaml`), for agents and client generators.
-Every response links to it in a `Link: rel="service-desc"` header. Reading it needs no GPU.
+The OpenAPI spec is at `/claymation/openapi.yaml` (or `.json`). It is written for agents: what to call for
+which wish, how long to wait, what to do about each error. Point an agent at this address and it needs
+nothing else. Every response links to the spec in a `Link: rel="service-desc"` header. Reading it needs no GPU.
 
 A render is a job: submit it, wait for it, download the file. Nothing times out while the GPU is busy.
 
@@ -33,9 +35,36 @@ Your own scene goes in `source`, or as a file with the options in the query:
 `format` is `mp4`, `webp`, `gif`, `png` or `glb`. `GET /scenes` lists the bundled scenes, `GET /jobs` all
 jobs. `DELETE /jobs/{id}` cancels a job or deletes it with its file. While a job waits, `message` says
 for what, and `position` is its place in the queue. If a scene fails, `message` holds the end of the
-render log. Upstream's
-[SKILL.md](https://github.com/fournarin/claymation/blob/main/skills/claymation/SKILL.md)
-explains how to write a scene.
+render log.
+
+`GET /guide` explains how to write a scene and has a template. `GET /guide/{scene,shapes,motion,light}` are
+upstream's own guides, and `GET /scenes/{name}` is the source of a bundled scene.
+
+### Styles
+
+    curl $API/styles                                                  # colours and guidance of each
+    curl $API/jobs --json '{"scene": "breakfast", "style": "unicorn", "finish": "rough", "detail": "high"}'
+
+| Option | Effect |
+|---|---|
+| `style` | Colours, backdrop, light and finish: `rainbow`, `unicorn`, `candy`, `forest`, `night`, or your own |
+| `finish` | `smooth`, `handmade` or `rough` clay. Replaces the finish of the style |
+| `detail` | `low`, `normal` or `high`: how finely shapes are sculpted. Cleaner edges, not more objects |
+
+A style is a `ClayStyle` object: a colour for each role, a light, a finish, and guidance in words for the agent
+that writes the scene. No language model runs here, so the guidance works only through that agent. Scenes that take their
+colours from `kit.style` look right in every style. In other scenes, such as the bundled ones, the colours are
+replaced by a guess: near hues, and different shades for pieces that would get the same colour.
+
+To add a style, add it to `deploy/app/styles.yaml` and push to `main`, or apply it with `kubectl`. It works
+at once, without a new image:
+
+    kubectl -n claymation apply -f - <<E
+    {apiVersion: claymation.homelab.dev/v1alpha1, kind: ClayStyle, metadata: {name: ocean}, spec: {
+      description: Cool blues and a coral accent, light: underwater, finish: {lumps: 0.8, shine: 1.2},
+      colors: {hero: "#ff8a6b", second: "#2f8fb8", accent: "#ffd166", ground: "#d9c7a0", neutral: "#f2f7f5", backdrop: "#9fd3d6", more: ["#3fb59b"]},
+      guidance: "Things float and sway slowly. Seaweed and bubbles behind, pebbles in front."}}
+    E
 
 ### With kubectl
 
@@ -49,6 +78,7 @@ The HTTP API is a thin layer over `RenderJob` objects. They are the queue, so th
     kubectl -n claymation wait --for=condition=Complete --timeout=10m renderjob/<name>
 
 Kubernetes checks the options of both against the schema in `deploy/rgd/renderjob.yaml`.
+`kubectl -n claymation get claystyles` lists the styles.
 
 ## How it runs
 
@@ -75,14 +105,18 @@ while both are awake, jobs wait until one of them stops. The website and the API
 
 ## Release
 
-Pushing a tag ships it:
+Commit to `main`, then run this instead of `git push`:
 
-    git tag v2 && git push origin v2
+    ./release.sh v3
 
-GitHub Actions publishes `ghcr.io/sojoner/claymation-k8s:v2`, merges the tagged commit into `main` and
-sets the tag in `deploy/app/claymation.yaml` there. Flux deploys it from `main`. Push only the tag:
-pushing `main` first would deploy manifests before their image exists. Changes to the workflow itself
-are the exception, GitHub lets only you push those to `main`. Never reuse a tag.
+It builds the image on bm4080 (natively for amd64, through Docker over SSH), tries one render, pushes
+`ghcr.io/sojoner/claymation-k8s:v3`, sets the tag in `deploy/app/claymation.yaml`, and pushes `main` and the
+git tag together. Flux deploys it from `main`. Do not push `main` by hand if the manifests need a new image.
+GitHub builds nothing. Pushing the image needs a permission that `gh` asks for once:
+
+    gh auth refresh -h github.com -s write:packages
+
+Never reuse a tag.
 To update claymation, change `CLAYMATION_COMMIT` in the `Dockerfile` first.
 
 ## Connect to Flux

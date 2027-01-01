@@ -18,6 +18,7 @@ spec:
       subresources: {status: {}}
       additionalPrinterColumns:
         - {name: Scene, type: string, jsonPath: .spec.scene}
+        - {name: Style, type: string, jsonPath: .spec.style}
         - {name: Format, type: string, jsonPath: .spec.format}
         - {name: Phase, type: string, jsonPath: .status.phase}
         - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
@@ -48,6 +49,9 @@ spec:
                 seconds: {type: number, description: Length of the film, minimum: 0.1, maximum: 60}
                 fps: {type: number, description: Poses a second, minimum: 1, maximum: 60}
                 light: {type: string, description: Name of a light, maxLength: 30, pattern: '^[a-z]+$'}
+                style: {type: string, description: Name of a ClayStyle in this namespace, maxLength: 63, pattern: '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'}
+                finish: {type: string, description: How the clay is worked. Replaces the finish of the style, enum: [smooth, handmade, rough]}
+                detail: {type: string, description: How finely the shapes are sculpted, enum: [low, normal, high], default: normal}
                 clear: {type: boolean, description: Leave out the backdrop, default: false}
             status:
               type: object

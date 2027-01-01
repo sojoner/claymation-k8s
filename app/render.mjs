@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { HttpError, json, readBody, sendFile } from './http.mjs';
 
 const env = process.env;
@@ -40,14 +41,21 @@ function run(args, { signal, timeout, tmp = os.tmpdir() }) {
 async function render(req, res, skill, sceneNames) {
   const gone = new AbortController();
   res.on('close', () => { if (!res.writableFinished) gone.abort(); });
-  const spec = JSON.parse(await readBody(req, 8 * 1024 * 1024)), { scene, source, format } = spec;
+  const spec = JSON.parse(await readBody(req, 8 * 1024 * 1024)), { scene, source, format, style, finish, detail } = spec;
   if (!source && !sceneNames().includes(scene)) throw new HttpError(422, `scene must be one of ${sceneNames().join(', ')}`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-')), started = performance.now();
   try {
     const file = source ? path.join(dir, 'scene.js') : path.join(skill, 'assets/scenes', `${scene}.js`), out = path.join(dir, 'out');
-    if (source) { fs.writeFileSync(file, source); fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}'); }
-    const { code, log } = await run([path.join(skill, 'scripts/render.mjs'), file, ...renderArgs(spec), '--out', out], { signal: gone.signal, timeout: TIMEOUT, tmp: dir });
-    console.log(JSON.stringify({ scene: scene ?? 'uploaded', format, code, ms: Math.round(performance.now() - started) }));
+    if (source) fs.writeFileSync(file, source);
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
+    // claymation loads this module, which is the scene in the style of the job.
+    const styled = path.join(dir, 'styled.js'), url = (p) => JSON.stringify(pathToFileURL(p).href);
+    fs.writeFileSync(styled, `import * as scene from ${url(file)};
+import { restyle } from ${url(path.join(import.meta.dirname, 'style.mjs'))};
+export const { meta, build } = restyle(scene, ${JSON.stringify({ style, finish, detail })});
+`);
+    const { code, log } = await run([path.join(skill, 'scripts/render.mjs'), styled, ...renderArgs(spec), '--out', out], { signal: gone.signal, timeout: TIMEOUT, tmp: dir });
+    console.log(JSON.stringify({ scene: scene ?? 'uploaded', style: style?.name, format, code, ms: Math.round(performance.now() - started) }));
     const made = `${out}.${format}`;
     if (code !== 0 || !fs.existsSync(made)) throw new HttpError(422, log.trim() || 'The render made no file');
     await sendFile(req, res, made);

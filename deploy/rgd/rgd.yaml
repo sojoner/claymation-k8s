@@ -60,6 +60,7 @@ spec:
                   env:
                     - {name: ROLE, value: site}
                     - {name: BASE_PATH, value: "${schema.spec.ingress.path}"}
+                    - {name: PUBLIC_URL, value: "http://${schema.spec.ingress.host}"}
                   readinessProbe:
                     httpGet: {path: /healthz, port: http}
                   livenessProbe:
@@ -135,6 +136,9 @@ spec:
           - apiGroups: [claymation.homelab.dev]
             resources: [renderjobs/status]
             verbs: [patch]
+          - apiGroups: [claymation.homelab.dev]
+            resources: [claystyles]
+            verbs: [get, list]
           # To tell a waiting client why the renderer is not running.
           - apiGroups: [""]
             resources: [pods]

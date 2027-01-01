@@ -1,0 +1,68 @@
+# The styles that ship. The fields are explained in deploy/rgd/claystyle.yaml.
+apiVersion: claymation.homelab.dev/v1alpha1
+kind: ClayStyle
+metadata: {name: rainbow, namespace: claymation}
+spec:
+  description: Bright, cheerful toy-box colours in rainbow order
+  colors: {hero: "#e8505b", second: "#3f8fd8", accent: "#f9d040", ground: "#58b368", neutral: "#fbf5ea", backdrop: "#dcecf7", more: ["#f58b3c", "#8a5cc4"]}
+  light: studio
+  guidance: >-
+    Use the whole palette, and keep neighbours in rainbow order: red, orange, yellow, green, blue, purple.
+    Repeat one simple shape in all six colours (arches, beads, stripes, balloons). One colour per piece, no
+    gradients. Chunky, rounded toy shapes. Give the eye a rest with neutral clouds or a plain base.
+    Avoid brown, grey and black, except in eyes.
+---
+apiVersion: claymation.homelab.dev/v1alpha1
+kind: ClayStyle
+metadata: {name: unicorn, namespace: claymation}
+spec:
+  description: Dreamy pastels, pearly and smooth, with stars and clouds
+  colors: {hero: "#f59ac8", second: "#b48be6", accent: "#fbd873", ground: "#9fe0c0", neutral: "#fdf3fa", backdrop: "#eadcf7", more: ["#8fcdf0", "#ffb8a3"]}
+  light: snow
+  finish: {marks: 0.35, prints: 0.15, lumps: 0.5, shine: 1.8}
+  guidance: >-
+    Round, chubby, friendly shapes: big heads, short legs, large eyes set low. Bodies are neutral or hero.
+    Manes, tails and ribbons are rolled coils that take hero, second, accent and the further colours in turn.
+    Horns and stars are accent. Add puffy neutral clouds at the foot and a few stars or hearts behind, small
+    and out of focus. Movement is light: float, bob, slow hops. Avoid hard edges, dark browns and black areas.
+---
+apiVersion: claymation.homelab.dev/v1alpha1
+kind: ClayStyle
+metadata: {name: candy, namespace: claymation}
+spec:
+  description: Glossy sweets in strong pink, mint and lemon
+  colors: {hero: "#f0468a", second: "#3cc4b4", accent: "#ffd23f", ground: "#f7b7cf", neutral: "#fff6ee", backdrop: "#fde3ea", more: ["#ff7f50", "#8b5fd0"]}
+  light: studio
+  finish: {marks: 0.5, prints: 0.3, lumps: 0.6, shine: 2.2}
+  guidance: >-
+    Everything looks edible: swirls (sd.spiral, sd.coil), stripes, drops of icing, sprinkles, wrapped sweets.
+    Pair each strong colour with neutral, as in a candy cane. Edges are fat and rounded. Scatter a few
+    sprinkles in the accent and the further colours near the subject. Bouncy movement with much squash.
+    Avoid natural textures, earth colours and thin parts.
+---
+apiVersion: claymation.homelab.dev/v1alpha1
+kind: ClayStyle
+metadata: {name: forest, namespace: claymation}
+spec:
+  description: Earthy and warm, rough handmade clay in low sun
+  colors: {hero: "#d9743f", second: "#7d5a3c", accent: "#e9b44c", ground: "#86a856", neutral: "#efe3c8", backdrop: "#dfe6c8", more: ["#3f6b4a", "#a63d2f"]}
+  light: morning
+  finish: {marks: 1.8, prints: 1.5, lumps: 1.4, shine: 0.6}
+  guidance: >-
+    A small world, not a subject on a table: moss and leaf litter on the ground, trunks or ferns behind, a few
+    blurred leaves in front. Shapes are gnarled and uneven, and the tool marks stay visible. Good props:
+    mushrooms, acorns, pebbles, logs, snails. Put one or two accent colours on small things, such as berries.
+    Calm movement: breathing, swaying, a falling leaf. Avoid pure white, neon colours and perfect symmetry.
+---
+apiVersion: claymation.homelab.dev/v1alpha1
+kind: ClayStyle
+metadata: {name: night, namespace: claymation}
+spec:
+  description: Quiet evening blues and violets with a few warm lights
+  colors: {hero: "#f2d98b", second: "#6f86d6", accent: "#ff9d5c", ground: "#5b78b8", neutral: "#e6ebfc", backdrop: "#5a6bb0", more: ["#8f74c9", "#4fa3a5"]}
+  light: rainy
+  finish: {marks: 0.9, lumps: 0.9, shine: 0.9}
+  guidance: >-
+    Blue and violet for almost everything, so that the few warm things carry the picture: a moon, a lit window,
+    a lantern. Put a small warm PointLight (0xffa040, strength 0.3 to 1) at each of them. Keep outlines simple and readable against the backdrop, with pale edges. Add a few stars. Slow
+    movement: drifting, blinking, a flicker. Avoid large white areas and more than three warm things.

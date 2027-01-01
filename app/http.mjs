@@ -6,12 +6,14 @@ import { pipeline } from 'node:stream/promises';
 export const TYPES = {
   html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
   json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp',
-  gif: 'image/gif', mp4: 'video/mp4', glb: 'model/gltf-binary', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8',
+  gif: 'image/gif', mp4: 'video/mp4', glb: 'model/gltf-binary', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8', md: 'text/markdown; charset=utf-8',
 };
 
 export class HttpError extends Error {
   constructor(status, message, headers = {}) { super(message); this.status = status; this.headers = headers; }
 }
+
+export const send = (res, type, text) => { res.writeHead(200, { 'content-type': type }); res.end(text); };
 
 export const json = (res, status, body, headers = {}) => {
   res.writeHead(status, { 'content-type': TYPES.json, ...headers }); res.end(JSON.stringify(body, null, 2) + '\n');

@@ -3,11 +3,12 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { HttpError, json, sendFile } from './http.mjs';
-import { openapi } from './openapi.mjs';
+import { HttpError, json, send, sendFile } from './http.mjs';
+import { openapi, openapiYaml } from './openapi.mjs';
 
 const env = process.env;
 const BASE = (env.BASE_PATH ?? '/claymation').replace(/\/$/, '');
+const HOST = (env.PUBLIC_URL ?? '').replace(/\/$/, '');
 const SITE = env.SITE_DIR ?? '/srv/site';
 const SKILL = env.SKILL_DIR ?? '/opt/claymation/skills/claymation';
 const SCENES = path.join(SKILL, 'assets/scenes');
@@ -17,9 +18,8 @@ async function site(req, res, { pathname }) {
   if (pathname === '/healthz') return json(res, 200, { ok: true });
   if (pathname !== BASE && !pathname.startsWith(`${BASE}/`)) throw new HttpError(404, 'Not found');
   if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Use GET');
-  // JSON is valid YAML.
-  if (pathname === `${BASE}/openapi.json`) return json(res, 200, openapi(BASE, sceneNames()));
-  if (pathname === `${BASE}/openapi.yaml`) return json(res, 200, openapi(BASE, sceneNames()), { 'content-type': 'application/yaml' });
+  if (pathname === `${BASE}/openapi.json`) return json(res, 200, openapi(BASE, sceneNames(), HOST));
+  if (pathname === `${BASE}/openapi.yaml`) return send(res, 'application/yaml', openapiYaml(BASE, sceneNames(), HOST));
   if (pathname === BASE) { res.writeHead(308, { location: `${BASE}/` }); return res.end(); }
   let rel;
   try { rel = decodeURIComponent(pathname.slice(BASE.length)); } catch { throw new HttpError(400, 'Bad path'); }
@@ -36,7 +36,7 @@ async function site(req, res, { pathname }) {
 
 const roles = {
   site: () => site,
-  api: async () => (await import('./api.mjs')).createApi(BASE, sceneNames),
+  api: async () => (await import('./api.mjs')).createApi(BASE, SKILL, sceneNames),
   render: async () => (await import('./render.mjs')).createRenderer(SKILL, sceneNames),
 };
 if (!Object.hasOwn(roles, env.ROLE)) { console.error('Set ROLE to site, api or render'); process.exit(1); }

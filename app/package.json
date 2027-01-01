@@ -2,5 +2,5 @@
   "name": "claymation-k8s",
   "private": true,
   "type": "module",
-  "dependencies": { "@kubernetes/client-node": "2.0.3" }
+  "dependencies": { "@kubernetes/client-node": "2.0.3", "js-yaml": "5.6.2" }
 }
