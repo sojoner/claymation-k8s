@@ -3,6 +3,7 @@
 # The image comes first, so Flux never sees a tag without an image. The registry login stays on this machine.
 # Needs once a classic GitHub token with write:packages, in the keychain (this asks for it):
 #   security add-generic-password -U -s ghcr.io -a sojoner -w
+# Where the keychain is locked, such as over SSH, set GHCR_TOKEN instead.
 set -euo pipefail
 cd "$(dirname "$0")"
 tag=${1:-}; image=ghcr.io/sojoner/claymation-k8s:$tag; file=deploy/app/claymation.yaml
@@ -17,7 +18,7 @@ git merge-base --is-ancestor origin/main HEAD || stop "Pull first: origin/main h
 ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null || stop "$tag exists. Never reuse a tag"
 # Log in first: a wrong token should not show up only after the build.
 login=$(mktemp -d); trap 'rm -rf "$login"' EXIT
-token=$(security find-generic-password -s ghcr.io -a sojoner -w) || stop "No token in the keychain. The top of this file says how to add one"
+token=${GHCR_TOKEN:-$(security find-generic-password -s ghcr.io -a sojoner -w)} || stop "No token in the keychain. The top of this file says how to add one"
 docker --config "$login" login ghcr.io -u sojoner --password-stdin <<<"$token"
 
 # From git and not from the folder, so the image is exactly what the tag says.
